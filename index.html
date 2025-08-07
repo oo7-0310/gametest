@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>웹 브루마블</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            touch-action: manipulation; /* 모바일에서 더블 탭 확대 방지 */
+        }
+        .board-grid {
+            display: grid;
+            grid-template-columns: 100px repeat(5, 1fr) 100px;
+            grid-template-rows: 100px repeat(5, 1fr) 100px;
+            gap: 4px;
+            width: 100%;
+            max-width: 800px;
+            aspect-ratio: 1 / 1;
+        }
+        .cell {
+            border: 2px solid #374151;
+            border-radius: 8px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 4px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            overflow: hidden;
+            background-color: #f3f4f6;
+        }
+        .corner { background-color: #6b7280; color: white; }
+        .city { cursor: pointer; }
+        .city-color {
+            width: 100%;
+            height: 20%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        .cell-name {
+            margin-top: 20%;
+            z-index: 1;
+        }
+        .cell-price {
+            font-size: 0.7rem;
+            z-index: 1;
+        }
+        .player-token {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 2px solid white;
+            transition: all 0.5s ease-in-out;
+            z-index: 10;
+        }
+        #player1-token { background-color: #ef4444; }
+        #player2-token { background-color: #3b82f6; }
+        .owner-indicator {
+            position: absolute;
+            bottom: 4px;
+            right: 4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 1px solid #e5e7eb;
+        }
+        /* Modal styles */
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 50;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            width: 90%;
+            max-width: 400px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <h1 class="text-4xl font-bold text-gray-800 mb-4">웹 브루마블</h1>
+
+    <div class="w-full max-w-4xl flex flex-col lg:flex-row gap-4">
+        <!-- Game Board -->
+        <div class="flex-grow flex items-center justify-center">
+            <div id="game-board" class="board-grid relative">
+                <!-- Player tokens will be injected here -->
+            </div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="w-full lg:w-80 bg-white p-6 rounded-xl shadow-lg">
+            <h2 class="text-2xl font-bold mb-4 text-center">게임 정보</h2>
+            
+            <!-- Player 1 Info -->
+            <div id="player1-info" class="p-4 rounded-lg border-4 border-red-500 mb-4">
+                <h3 class="text-xl font-bold text-red-700">플레이어 1</h3>
+                <p class="text-lg">자금: <span id="player1-money"></span>원</p>
+            </div>
+
+            <!-- Player 2 Info -->
+            <div id="player2-info" class="p-4 rounded-lg border-2 border-blue-500 mb-4">
+                <h3 class="text-xl font-bold text-blue-700">플레이어 2</h3>
+                <p class="text-lg">자금: <span id="player2-money"></span>원</p>
+            </div>
+
+            <!-- Dice & Turn Info -->
+            <div class="text-center bg-gray-100 p-4 rounded-lg mb-4">
+                <h3 class="text-lg font-bold mb-2">주사위</h3>
+                <div class="flex justify-center gap-4 mb-2">
+                    <div id="dice1" class="w-12 h-12 bg-white rounded-lg shadow-md flex items-center justify-center text-2xl font-bold">?</div>
+                    <div id="dice2" class="w-12 h-12 bg-white rounded-lg shadow-md flex items-center justify-center text-2xl font-bold">?</div>
+                </div>
+                <p id="turn-info" class="font-bold text-xl"></p>
+            </div>
+
+            <button id="roll-dice-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-lg text-xl shadow-md transition-transform transform hover:scale-105">
+                주사위 굴리기
+            </button>
+            
+            <div id="message-log" class="mt-4 p-3 bg-gray-50 rounded-lg h-24 overflow-y-auto text-sm">
+                게임 로그가 여기에 표시됩니다.
+            </div>
+        </div>
+    </div>
+
+    <!-- Purchase Modal -->
+    <div id="purchase-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h2 id="modal-city-name" class="text-2xl font-bold mb-2"></h2>
+            <p id="modal-city-price" class="text-lg mb-4"></p>
+            <p class="mb-6">이 도시를 구매하시겠습니까?</p>
+            <div class="flex justify-end gap-4">
+                <button id="buy-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-lg">구매</button>
+                <button id="pass-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-6 rounded-lg">패스</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Info Modal -->
+    <div id="info-modal" class="modal-backdrop hidden">
+        <div class="modal-content">
+            <h2 id="info-modal-title" class="text-2xl font-bold mb-4"></h2>
+            <p id="info-modal-text" class="text-lg mb-6"></p>
+            <div class="flex justify-end">
+                <button id="info-ok-btn" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-8 rounded-lg">확인</button>
+            </div>
+        </div>
+    </div>
+
+
+<script>
+    // --- GAME SETUP ---
+    const boardData = [
+        { name: '출발', type: 'start', gridArea: '7 / 1' },
+        { name: '타이베이', type: 'city', price: 50, color: '#8b5cf6', gridArea: '7 / 2' },
+        { name: '황금열쇠', type: 'chance', gridArea: '7 / 3' },
+        { name: '베이징', type: 'city', price: 80, color: '#8b5cf6', gridArea: '7 / 4' },
+        { name: '마닐라', type: 'city', price: 70, color: '#8b5cf6', gridArea: '7 / 5' },
+        { name: '싱가포르', type: 'city', price: 100, color: '#d946ef', gridArea: '7 / 6' },
+        { name: '무인도', type: 'island', gridArea: '7 / 7' },
+        { name: '아테네', type: 'city', price: 120, color: '#d946ef', gridArea: '6 / 7' },
+        { name: '코펜하겐', type: 'city', price: 140, color: '#d946ef', gridArea: '5 / 7' },
+        { name: '황금열쇠', type: 'chance', gridArea: '4 / 7' },
+        { name: '스톡홀름', type: 'city', price: 160, color: '#ec4899', gridArea: '3 / 7' },
+        { name: '베른', type: 'city', price: 180, color: '#ec4899', gridArea: '2 / 7' },
+        { name: '우주여행', type: 'space', gridArea: '1 / 7' },
+        { name: '로마', type: 'city', price: 200, color: '#ef4444', gridArea: '1 / 6' },
+        { name: '마드리드', type: 'city', price: 220, color: '#ef4444', gridArea: '1 / 5' },
+        { name: '황금열쇠', type: 'chance', gridArea: '1 / 4' },
+        { name: '파리', type: 'city', price: 250, color: '#f97316', gridArea: '1 / 3' },
+        { name: '런던', type: 'city', price: 280, color: '#f97316', gridArea: '1 / 2' },
+        { name: '뉴욕', type: 'city', price: 300, color: '#eab308', gridArea: '1 / 1' },
+        { name: '상파울루', type: 'city', price: 320, color: '#eab308', gridArea: '2 / 1' },
+        { name: '황금열쇠', type: 'chance', gridArea: '3 / 1' },
+        { name: '시드니', type: 'city', price: 350, color: '#84cc16', gridArea: '4 / 1' },
+        { name: '부산', type: 'city', price: 380, color: '#22c55e', gridArea: '5 / 1' },
+        { name: '서울', type: 'city', price: 400, color: '#22c55e', gridArea: '6 / 1' },
+    ];
+
+    const goldenKeyCards = [
+        { text: '은행에서 100원을 받습니다.', action: 'getMoney', amount: 100 },
+        { text: '병원비 지출! 50원을 냅니다.', action: 'payMoney', amount: 50 },
+        { text: '복권 당첨! 200원을 받습니다.', action: 'getMoney', amount: 200 },
+        { text: '무인도로 가세요.', action: 'goTo', location: 6 },
+        { text: '우주여행 칸으로 가세요.', action: 'goTo', location: 12 },
+        { text: '서울로 가세요.', action: 'goTo', location: 23 },
+        { text: '뒤로 3칸 이동하세요.', action: 'move', amount: -3 },
+    ];
+
+    const players = [
+        { id: 1, name: '플레이어 1', money: 1000, position: 0, properties: [], tokenElement: null, infoElement: null, moneyElement: null, inIsland: 0 },
+        { id: 2, name: '플레이어 2', money: 1000, position: 0, properties: [], tokenElement: null, infoElement: null, moneyElement: null, inIsland: 0 },
+    ];
+
+    let currentPlayerIndex = 0;
+    let gameActive = true;
+
+    // --- DOM ELEMENTS ---
+    const boardElement = document.getElementById('game-board');
+    const rollDiceBtn = document.getElementById('roll-dice-btn');
+    const messageLog = document.getElementById('message-log');
+    const purchaseModal = document.getElementById('purchase-modal');
+    const infoModal = document.getElementById('info-modal');
+
+    // --- INITIALIZATION ---
+    document.addEventListener('DOMContentLoaded', initGame);
+
+    function initGame() {
+        createBoard();
+        createPlayerTokens();
+        setupUIReferences();
+        updateUI();
+        logMessage('브루마블 게임에 오신 것을 환영합니다!');
+        updateTurnInfo();
+        
+        rollDiceBtn.addEventListener('click', handleTurn);
+        document.getElementById('buy-btn').addEventListener('click', handleBuy);
+        document.getElementById('pass-btn').addEventListener('click', handlePass);
+        document.getElementById('info-ok-btn').addEventListener('click', () => hideModal(infoModal));
+    }
+
+    function createBoard() {
+        boardData.forEach((cellData, index) => {
+            const cell = document.createElement('div');
+            cell.id = `cell-${index}`;
+            cell.className = 'cell';
+            cell.style.gridArea = cellData.gridArea;
+
+            let content = `<span class="cell-name">${cellData.name}</span>`;
+            if (cellData.type === 'city') {
+                cell.classList.add('city');
+                content = `<div class="city-color" style="background-color: ${cellData.color};"></div>` + content;
+                content += `<span class="cell-price">${cellData.price}원</span>`;
+                content += `<div id="owner-${index}" class="owner-indicator"></div>`;
+            } else {
+                cell.classList.add('corner');
+            }
+            cell.innerHTML = content;
+            boardElement.appendChild(cell);
+        });
+    }
+
+    function createPlayerTokens() {
+        players.forEach(player => {
+            const token = document.createElement('div');
+            token.id = `player${player.id}-token`;
+            token.className = 'player-token';
+            player.tokenElement = token;
+            boardElement.appendChild(token);
+        });
+    }
+
+    function setupUIReferences() {
+        players.forEach(player => {
+            player.infoElement = document.getElementById(`player${player.id}-info`);
+            player.moneyElement = document.getElementById(`player${player.id}-money`);
+        });
+    }
+
+    // --- UI UPDATE FUNCTIONS ---
+    function updateUI() {
+        players.forEach(player => {
+            player.moneyElement.textContent = player.money;
+            updatePlayerTokenPosition(player);
+        });
+        updateBoardOwnership();
+        updateTurnInfo();
+    }
+    
+    function updatePlayerTokenPosition(player) {
+        const cellElement = document.getElementById(`cell-${player.position}`);
+        const token = player.tokenElement;
+        const cellRect = cellElement.getBoundingClientRect();
+        const boardRect = boardElement.getBoundingClientRect();
+
+        let top = cellRect.top - boardRect.top;
+        let left = cellRect.left - boardRect.left;
+
+        // 토큰 위치 조정 (겹치지 않게)
+        if (player.id === 1) {
+            top += 10;
+            left += 10;
+        } else {
+            top += cellRect.height - token.offsetHeight - 10;
+            left += cellRect.width - token.offsetWidth - 10;
+        }
+
+        token.style.top = `${top}px`;
+        token.style.left = `${left}px`;
+    }
+
+    function updateBoardOwnership() {
+        boardData.forEach((cell, index) => {
+            if (cell.type === 'city') {
+                const ownerIndicator = document.getElementById(`owner-${index}`);
+                if (cell.owner) {
+                    ownerIndicator.style.backgroundColor = cell.owner === 1 ? '#ef4444' : '#3b82f6';
+                    ownerIndicator.style.display = 'block';
+                } else {
+                    ownerIndicator.style.display = 'none';
+                }
+            }
+        });
+    }
+
+    function updateTurnInfo() {
+        if (!gameActive) return;
+        const currentPlayer = players[currentPlayerIndex];
+        document.getElementById('turn-info').textContent = `${currentPlayer.name}의 차례`;
+        players.forEach(p => {
+            p.infoElement.classList.remove('border-4');
+            p.infoElement.classList.add('border-2');
+        });
+        currentPlayer.infoElement.classList.add('border-4');
+        currentPlayer.infoElement.classList.remove('border-2');
+    }
+
+    function logMessage(msg) {
+        const p = document.createElement('p');
+        p.textContent = msg;
+        messageLog.insertBefore(p, messageLog.firstChild);
+    }
+
+    function showModal(modal) {
+        modal.classList.remove('hidden');
+    }
+
+    function hideModal(modal) {
+        modal.classList.add('hidden');
+    }
+
+    // --- GAME LOGIC ---
+    function handleTurn() {
+        if (!gameActive) return;
+        const player = players[currentPlayerIndex];
+
+        if (player.inIsland > 0) {
+            player.inIsland--;
+            logMessage(`${player.name}은(는) 무인도에 있어 한 턴 쉽니다. (남은 턴: ${player.inIsland})`);
+            showInfoModal('무인도', `${player.name}은(는) 무인도에 갇혔습니다. 다음 턴에 다시 시도하세요.`);
+            switchPlayer();
+            return;
+        }
+
+        rollDiceBtn.disabled = true;
+
+        const dice1 = Math.floor(Math.random() * 6) + 1;
+        const dice2 = Math.floor(Math.random() * 6) + 1;
+        document.getElementById('dice1').textContent = dice1;
+        document.getElementById('dice2').textContent = dice2;
+        const totalMove = dice1 + dice2;
+        
+        logMessage(`${player.name}이(가) 주사위를 굴려 ${totalMove}이(가) 나왔습니다.`);
+        
+        movePlayer(player, totalMove);
+    }
+
+    function movePlayer(player, steps) {
+        const oldPosition = player.position;
+        player.position = (player.position + steps) % boardData.length;
+        
+        // 출발지 통과 보너스
+        if (player.position < oldPosition) {
+            player.money += 200;
+            logMessage(`${player.name}이(가) 출발지를 지나 200원을 받았습니다.`);
+            showInfoModal('월급!', '출발지를 지나 200원을 받았습니다.');
+        }
+
+        updateUI();
+        
+        setTimeout(() => {
+            handleLanding(player);
+        }, 500); // 토큰 이동 애니메이션 시간
+    }
+    
+    function handleLanding(player) {
+        const currentCell = boardData[player.position];
+        logMessage(`${player.name}이(가) ${currentCell.name}에 도착했습니다.`);
+
+        switch (currentCell.type) {
+            case 'city':
+                handleCityLanding(player, currentCell);
+                break;
+            case 'chance':
+                handleChanceLanding(player);
+                break;
+            case 'island':
+                player.inIsland = 2; // 2턴 동안 쉼
+                logMessage(`${player.name}이(가) 무인도에 갇혔습니다!`);
+                showInfoModal('무인도', '무인도에 갇혔습니다. 2턴 동안 쉬어야 합니다.');
+                switchPlayer();
+                break;
+            case 'space':
+                logMessage(`${player.name}이(가) 우주여행! 원하는 곳으로 이동하세요.`);
+                 showInfoModal('우주여행', '아쉽지만 이 기능은 아직 공사중입니다. 다음 턴을 진행하세요.');
+                // 기능이 복잡하여 일단은 턴 넘기기로 대체
+                switchPlayer();
+                break;
+            default: // start
+                switchPlayer();
+        }
+    }
+
+    function handleCityLanding(player, cell) {
+        if (!cell.owner) {
+            // 구매 가능
+            if (player.money >= cell.price) {
+                document.getElementById('modal-city-name').textContent = cell.name;
+                document.getElementById('modal-city-price').textContent = `가격: ${cell.price}원`;
+                showModal(purchaseModal);
+            } else {
+                logMessage(`${player.name}은(는) 돈이 부족하여 ${cell.name}을(를) 구매할 수 없습니다.`);
+                switchPlayer();
+            }
+        } else if (cell.owner !== player.id) {
+            // 통행료 지불
+            const rent = Math.floor(cell.price * 0.2);
+            player.money -= rent;
+            const owner = players.find(p => p.id === cell.owner);
+            owner.money += rent;
+            logMessage(`${player.name}이(가) ${owner.name}에게 통행료 ${rent}원을 지불했습니다.`);
+            showInfoModal('통행료 지불', `${owner.name}의 땅 ${cell.name}에 도착하여 통행료 ${rent}원을 지불합니다.`);
+            updateUI();
+            checkBankruptcy(player);
+            switchPlayer();
+        } else {
+            // 자기 땅
+            logMessage(`${player.name}이(가) 자신의 땅 ${cell.name}에 도착했습니다.`);
+            switchPlayer();
+        }
+    }
+
+    function handleChanceLanding(player) {
+        const card = goldenKeyCards[Math.floor(Math.random() * goldenKeyCards.length)];
+        logMessage(`황금열쇠: ${card.text}`);
+        showInfoModal('황금열쇠!', card.text);
+
+        switch (card.action) {
+            case 'getMoney':
+                player.money += card.amount;
+                break;
+            case 'payMoney':
+                player.money -= card.amount;
+                checkBankruptcy(player);
+                break;
+            case 'goTo':
+                player.position = card.location;
+                updateUI();
+                setTimeout(() => handleLanding(player), 500);
+                return; // switchPlayer를 handleLanding에서 호출하도록 함
+            case 'move':
+                movePlayer(player, card.amount);
+                return; // switchPlayer를 movePlayer -> handleLanding에서 호출하도록 함
+        }
+        updateUI();
+        switchPlayer();
+    }
+    
+    function handleBuy() {
+        const player = players[currentPlayerIndex];
+        const cell = boardData[player.position];
+        
+        if (player.money >= cell.price) {
+            player.money -= cell.price;
+            cell.owner = player.id;
+            player.properties.push(player.position);
+            logMessage(`${player.name}이(가) ${cell.name}을(를) ${cell.price}원에 구매했습니다.`);
+            updateUI();
+        }
+        hideModal(purchaseModal);
+        switchPlayer();
+    }
+
+    function handlePass() {
+        hideModal(purchaseModal);
+        switchPlayer();
+    }
+
+    function switchPlayer() {
+        if (!gameActive) return;
+        currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+        updateUI();
+        rollDiceBtn.disabled = false;
+    }
+
+    function checkBankruptcy(player) {
+        if (player.money < 0) {
+            gameActive = false;
+            const winner = players.find(p => p.id !== player.id);
+            logMessage(`${player.name}이(가) 파산했습니다! ${winner.name}의 승리!`);
+            showInfoModal('게임 종료!', `${player.name}이(가) 파산했습니다.\n\n승자: ${winner.name}`);
+            rollDiceBtn.disabled = true;
+            rollDiceBtn.textContent = "게임 종료";
+        }
+    }
+
+    function showInfoModal(title, text) {
+        document.getElementById('info-modal-title').textContent = title;
+        document.getElementById('info-modal-text').innerHTML = text.replace(/\n/g, '<br>');
+        showModal(infoModal);
+    }
+
+</script>
+
+</body>
+</html>
